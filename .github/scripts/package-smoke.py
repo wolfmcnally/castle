@@ -13,7 +13,7 @@ from pathlib import Path
 
 import castle
 
-VERSION = "0.4.0"
+VERSION = "1.0.0"
 
 
 def main() -> None:

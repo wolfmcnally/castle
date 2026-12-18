@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0
+
+- Add named tables to the namespace library. Declare fixed columns, write conditional row changes with compact retry receipts, page through rows and discover changed keys. Rows hold current values. A row can link multiple distinct files under the same namespace.
+- Add an explicit, exclusive cleanup operation for selected file appearances and replaced content. Independent references retain their bytes. Ordinary Delete still keeps history. Read the scope, snapshot requirements and recovery limits in the [library guide](README.md#live-tables-in-a-namespace).
+- Open existing v2 file-only namespaces without migration. Before first use of a table, take a backup and upgrade all readers and recovery tools. Durable preparation of the first creation installs a table extension, even if the request later fails. Earlier readers refuse that format. The explicit migration for pre-v2 namespaces is unchanged.
+- Establish the stable package baseline. Public calls, command defaults and existing supported saved data remain compatible. There is no table CLI or guarantee of secure physical erasure.
+
 ## 0.4.0
 
 - Make ordinary namespace work cost what it touches. Open, admission, reads, metadata changes and content uploads validate only the records, rows and files they touch, so their work no longer grows with the namespace or the content store. Touched damage refuses and stops the handle; damage elsewhere is found when touched, by whole-sequence operations (excision, inventory, recovery, migration) or by explicit diagnosis.
