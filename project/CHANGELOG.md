@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+
+- Clean up temporary script environments and traces after repository tests. Namespace formats, live table behavior and cleanup operations are unchanged.
+
 ## 1.0.0
 
 - Add named tables to the namespace library. Declare fixed columns, write conditional row changes with compact retry receipts, page through rows and discover changed keys. Rows hold current values. A row can link multiple distinct files under the same namespace.
