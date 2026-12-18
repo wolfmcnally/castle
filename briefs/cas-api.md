@@ -1,6 +1,6 @@
 ---
 title: "Castle CAS API"
-date: 2026-09-06
+date: 2026-12-18
 status: implemented
 scope: |
   The ratified extraction contract for Castle's standalone content-addressable
@@ -298,3 +298,7 @@ Consumers select an authorized store root before invoking Castle and import the 
 As of 2026-10-21, [the coordinated namespace contract](coordinated-namespace-crud.md#17-bounded-cas-publication-and-interruption-repair) specifies a proposed operation-bound publication/recovery interface in project/castle/cas_recovery.py. The proposed publish_namespace_content and recover_namespace_publication functions add protected write-ahead evidence outside the CAS root, exact journal-prefix/event ownership and forward interruption completion. They do not exist in the delivered API yet. Ordinary ingest, strict journal-v2 parsing, root inventory, verification, same-epoch union and delivered excision remain unchanged.
 
 The new interface is deliberately narrower than general store repair: it can finish a proven publication or remove only its proven partial append suffix under stable locks, preserving target-local remotes. Missing/mismatched evidence, unrelated corruption, lifecycle mismatch and unowned residue remain storage-recovery refusals. Namespace live-reference publication is permitted only after a validated durable receipt and consistent CAS authority. The namespace database is separate authority; a SQL commit does not repair CAS state.
+
+## Optional namespace tables and ownership
+
+The authorized [table extension](coordinated-namespace-crud.md#26-live-tables-and-scoped-cleanup) keeps mutable row state under the serialized namespace authority. Content objects remain immutable and independently addressable. Attachments are ordinary namespace files. A caller may ask for scoped removal of unneeded content under exclusive custody. Ordinary Delete, shared byte retention, the explicit epoch boundary for Excise and the v2 journal remain unchanged. An unrelated object that lacks a current namespace reference is never by itself a purge candidate.

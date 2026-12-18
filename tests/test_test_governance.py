@@ -1859,21 +1859,29 @@ def test_parameterized_leaves_collapse_to_one_family() -> None:
     )
 
 
+# Reset allowance, incremental admission, starter transfer and seven live-table cases.
+_FAMILY_CAP = int(817 * 0.2) + 1 + 93 + 7
+_LEAF_CAP = int(1164 * 0.2) + 1 + 101 + 7
+
+
 def test_family_or_leaf_cap_overrun_fails_closed(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
+    # Validate the real inventory in an isolated fixture. A pending witness in
+    # the working tree would intercept the call before either cap was checked.
+    for name in (".githooks", "bin", "briefs", "lib", "policies", "project", "reports", "tests"):
+        (tmp_path / name).symlink_to(REPO_ROOT / name, target_is_directory=True)
     original = governance.inventory(REPO_ROOT)
     over = copy.deepcopy(original)
-    # Caps are the 20% reset ceiling plus the named approved budget (+1/+1, then +93/+101
-    # for the Starter v1.9.0 transfer): 163 + 94 families and 232 + 102 leaves.
-    over["counts"]["families"] = 258
+    over["counts"]["families"] = _FAMILY_CAP + 1
     monkeypatch.setattr(governance, "inventory", lambda _root: over)
     with pytest.raises(governance.GovernanceError, match="families cap exceeded"):
-        governance.validate(REPO_ROOT)
-    over["counts"]["families"] = 257
-    over["counts"]["leaves"] = 335
+        governance.validate(tmp_path)
+    over["counts"]["families"] = _FAMILY_CAP
+    over["counts"]["leaves"] = _LEAF_CAP + 1
     with pytest.raises(governance.GovernanceError, match="leaves cap exceeded"):
-        governance.validate(REPO_ROOT)
+        governance.validate(tmp_path)
 
 
 def test_recall_below_eighty_percent_fails_closed(
@@ -2009,9 +2017,8 @@ def test_changed_selection_widens_on_an_unmapped_path(tmp_path: Path) -> None:
 def test_report_reproduces_reset_ratios() -> None:
     payload = governance.report(REPO_ROOT)
     assert payload["baseline"] == {"families": 817, "leaves": 1164}
-    assert payload["current"] == {"families": 257, "leaves": 334}
-    # The reset ceiling is 20%; the named approved budget adds one family and one leaf
-    # (Phase 12), then 93 families and 101 leaves (the Starter v1.9.0 transfer).
-    assert payload["current"]["families"] <= int(817 * 0.2) + 1 + 93
-    assert payload["current"]["leaves"] <= int(1164 * 0.2) + 1 + 101
-    assert (payload["family_ratio"], payload["leaf_ratio"]) == (257 / 817, 334 / 1164)
+    assert payload["current"] == {"families": _FAMILY_CAP, "leaves": _LEAF_CAP}
+    assert (payload["family_ratio"], payload["leaf_ratio"]) == (
+        _FAMILY_CAP / 817,
+        _LEAF_CAP / 1164,
+    )

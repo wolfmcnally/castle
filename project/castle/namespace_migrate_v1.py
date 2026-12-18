@@ -211,7 +211,7 @@ def run(handle: store.NamespaceHandle, backup: Path) -> None:
     info_row = db.execute("SELECT namespace_id FROM namespace").fetchall()
     if len(info_row) != 1:
         n._refuse("namespace-format-unsupported")
-    if (tables, indexes, version, triggers) == (store._TABLES, store._INDEXES, 2, []):
+    if version == store._USER_VERSION and not triggers and store._known_schema(tables, indexes):
         # Rerun after a committed migration: verify the backup, then diagnose only.
         if not backup.is_file() or not _backup_matches_v1(backup, info_row[0][0]):
             n._refuse("namespace-storage-recovery-required")

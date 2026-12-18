@@ -35,7 +35,8 @@ _CODES = frozenset(
     "namespace-directory-not-empty namespace-operation-conflict namespace-operation-retired "
     "namespace-content-mismatch namespace-input-unfrozen namespace-dependency-conflict "
     "namespace-protection-unsupported namespace-storage-recovery-required "
-    "namespace-replacement-invalid namespace-io-failed".split()
+    "namespace-row-missing namespace-row-conflict namespace-schema-conflict "
+    "namespace-cursor-expired namespace-replacement-invalid namespace-io-failed".split()
 )
 
 

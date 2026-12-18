@@ -378,6 +378,9 @@ class DirectoryDestination:
                             ),
                         )
                     )
+                elif entry["kind"] == "table":
+                    # The manifest records a table leaf. Export never invents a row snapshot.
+                    continue
                 elif entry["kind"] == "file":
                     payload = read_content(entry["cas_id"])
                     if (

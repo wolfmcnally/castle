@@ -20,7 +20,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
-from castle import cas, journal, store_state
+from castle import cas, journal, store_state, tables
 from castle import namespace as n
 from castle import namespace_content as content_io
 
@@ -99,6 +99,12 @@ _INDEXES = {
     "cas_records_object": "CREATE INDEX cas_records_object ON cas_records(cas_id,offset)",
 }
 _USER_VERSION = 2
+
+
+def _known_schema(definitions: dict, indexes: dict) -> bool:
+    return (definitions == _TABLES and indexes == _INDEXES) or (
+        definitions == _TABLES | tables._TABLES and indexes == _INDEXES | tables._INDEXES
+    )
 
 
 def create_schema(connection: sqlite3.Connection) -> None:
@@ -189,7 +195,7 @@ def _policy(policy: object) -> None:
 def _validate_entry(entry: n.EntryRecord, revision: int) -> None:
     n._uuid(entry.entry_id)
     n._integer(entry.changed_revision)
-    if entry.changed_revision > revision or entry.kind not in {"file", "directory"}:
+    if entry.changed_revision > revision or entry.kind not in {"file", "directory", "table"}:
         n._refuse("namespace-format-unsupported")
     n._metadata(entry.metadata)
     if entry.parent_id is not None:
@@ -1430,16 +1436,16 @@ class NamespaceHandle:
             # Schema and rows commit together before the initialize receipt turns
             # durable, so an empty database is an interrupted initialize.
             n._refuse("namespace-authority-missing")
-        if definitions != _TABLES:
-            n._refuse("namespace-format-unsupported")
         # Automatic primary-key indexes carry NULL sql and are not part of the closed set.
         indexes = dict(
             self.db.execute(
                 "SELECT name,sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL"
             )
         )
-        if indexes != _INDEXES:
+        if not _known_schema(definitions, indexes):
             n._refuse("namespace-format-unsupported")
+        if "live_tables" in definitions and not self.read_only:
+            tables._enable(self.db)
         if self.db.execute("PRAGMA user_version").fetchone() != (_USER_VERSION,):
             n._refuse("namespace-format-unsupported")
         if self.db.execute("SELECT name FROM sqlite_master WHERE type='trigger'").fetchall():
@@ -1638,10 +1644,11 @@ class NamespaceHandle:
         not prove an earlier uncertain commit durable. This slow path is only
         for interrupted completion or explicitly requested storage recovery.
         """
-        saved = {table: self.db.execute(f"SELECT * FROM {table}").fetchall() for table in _TABLES}
+        names = _TABLES | tables._TABLES if tables._enabled(self.db) else _TABLES
+        saved = {table: self.db.execute(f"SELECT * FROM {table}").fetchall() for table in names}
         self.db.execute("BEGIN IMMEDIATE")
         self.db.execute("PRAGMA defer_foreign_keys=ON")
-        for table in reversed(_TABLES):
+        for table in reversed(names):
             self.db.execute(f"DELETE FROM {table}")
         for table, rows in saved.items():
             for row in rows:
@@ -1941,6 +1948,7 @@ class NamespaceHandle:
                 ):
                     n._refuse("namespace-storage-recovery-required")
                 expected.add(("entry", entry.entry_id, entry.cas_id, "content"))
+        tables._validate(self)
         actual_entries = set(self.db.execute("SELECT * FROM dependencies WHERE owner_kind='entry'"))
         if actual_entries != expected:
             n._refuse("namespace-storage-recovery-required")
@@ -2115,6 +2123,35 @@ class NamespaceHandle:
             row[0]
             for row in self.db.execute("SELECT target_generation FROM replacement_completion")
         }
+
+    def _reservation(self, identity: str) -> str | None:
+        """Resolve the shared UUID domain while the caller holds admission."""
+        if tables._reserved(self.db, identity):
+            return "operation"
+        operation = self.db.execute(
+            "SELECT state FROM operations WHERE operation_id=?", (identity,)
+        ).fetchone()
+        if operation is not None:
+            return "retired" if operation == ("retired",) else "operation"
+        if (
+            identity in self.authority_ids()
+            or self.db.execute(
+                "SELECT 1 FROM entry_reservations WHERE entry_id=? UNION ALL "
+                "SELECT 1 FROM snapshot_reservations WHERE snapshot_id=?",
+                (identity, identity),
+            ).fetchone()
+        ):
+            return "namespace"
+        return None
+
+    def _require_unused_operation(self, identity: str) -> None:
+        reservation = self._reservation(identity)
+        if reservation == "retired":
+            n._refuse("namespace-operation-retired")
+        if reservation == "operation":
+            n._refuse("namespace-operation-conflict")
+        if reservation is not None:
+            n._refuse()
 
     def _io_failed(self) -> None:
         self.failed = True

@@ -1,0 +1,10 @@
+{
+  "from": null,
+  "id": "eb8689a8653f49ec91ba993ddb2b1574",
+  "owner": null,
+  "phase": "namespace-live-tables",
+  "previous": null,
+  "reason": "New phase; not a claim or acceptance",
+  "state": "not-started",
+  "writer": "stable-maintainer"
+}

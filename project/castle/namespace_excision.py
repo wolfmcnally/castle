@@ -7,11 +7,11 @@ import os
 import sqlite3
 import uuid
 from collections.abc import Iterator
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from castle import cas, excision, journal, store_state
+from castle import cas, excision, journal, store_state, tables
 from castle import namespace as n
 
 if TYPE_CHECKING:
@@ -309,7 +309,13 @@ def operation_disclosures(
         ):
             disclosing.add(identity)
         fields = []
-        if kind in {"create-file", "create-directory", "replace-content", "relocate"}:
+        if kind in {
+            "create-file",
+            "create-directory",
+            "create-table",
+            "replace-content",
+            "relocate",
+        }:
             fields.append((args["entry_id"], set(args) & {"name", "metadata", "content"}))
         elif kind == "set-metadata":
             fields.append((args["entry_id"], {"metadata"}))
@@ -447,6 +453,7 @@ def _selection_plan(
         n._refuse("namespace-content-mismatch")
     entries = handle.entries(live=False)
     removed = entry_closure(entries, selection["entry_ids"], info.root_id)
+    extension = tables._retained(handle.db, removed)
     cleared = set(selection["metadata_entry_ids"])
     if info.root_id in cleared:
         n._refuse("namespace-root-immutable")
@@ -485,6 +492,9 @@ def _selection_plan(
     if selected_content:
 
         def retained_texts() -> Iterator[str]:
+            for records in extension.values():
+                for record in records:
+                    yield from (item for item in record if isinstance(item, str))
             for identity, entry in entries.items():
                 if identity not in removed:
                     yield entry.name or ""
@@ -529,24 +539,8 @@ def selection_plan(
 
 def operation_available(handle: NamespaceHandle, identity: str) -> None:
     """Apply the same token/reservation refusal to preview and fresh execution."""
-    from castle import namespace_transactions as transactions
-
-    row = transactions._row(handle, identity)
-    if row is not None:
-        n._refuse(
-            "namespace-operation-retired"
-            if row["state"] == "retired"
-            else "namespace-operation-conflict"
-        )
-    if (
-        identity in handle.load_info().cas.to_dict().values()
-        or identity in handle.authority_ids()
-        or handle.db.execute(
-            "SELECT 1 FROM entry_reservations WHERE entry_id=? UNION ALL "
-            "SELECT 1 FROM snapshot_reservations WHERE snapshot_id=?",
-            (identity, identity),
-        ).fetchone()
-    ):
+    handle._require_unused_operation(identity)
+    if identity in handle.load_info().cas.to_dict().values():
         n._refuse()
 
 
@@ -612,6 +606,153 @@ def inventory(handle: NamespaceHandle) -> n.ExcisionInventory:
     n.canonical_bytes(asdict(result), limit=n.MAX_MANIFEST_BYTES)
     n._authorize(handle.session, "excision-inventory-result")
     return result
+
+
+@dataclass(frozen=True)
+class CleanupProposal:
+    """Explicit excision or no work. Conflicts block either outcome."""
+
+    request: n.MutationRequest | None
+    retained_content_ids: tuple[str, ...]
+    conflicting_content_ids: tuple[str, ...]
+
+
+def _check_custody(handle: NamespaceHandle, selected: set[str]) -> None:
+    """Namespace provenance is necessary but cannot substitute for exclusive custody."""
+    if not selected:
+        return
+    owner = "namespace:" + handle.load_info().namespace_id
+    seen = set()
+    for event in journal._read_authority_journal(handle.cas_root):
+        identity = event["cas_id"]
+        if identity in selected:
+            if event["source_root_id"] != owner:
+                n._refuse("namespace-dependency-conflict")
+            seen.add(identity)
+    if seen != selected or any(
+        row[0] in selected for row in cas._snapshot_remotes(handle.cas_root)
+    ):
+        n._refuse("namespace-dependency-conflict")
+
+
+def _versions(handle: NamespaceHandle, removed: set[str]) -> tuple[set[str], set[str]]:
+    """Locate historical payloads by structured request fields, never by text matches."""
+    owned, other = set(), set()
+    for (raw,) in handle.db.execute(
+        "SELECT canonical_request FROM operations WHERE state='committed'"
+    ):
+        value = n._decode(raw)
+        args = value["args"]
+        if value["kind"] in {"create-file", "replace-content"}:
+            (owned if args["entry_id"] in removed else other).add(args["content"]["cas_id"])
+        elif value["kind"] == "import-folder":
+            for entry in args["entries"]:
+                if entry["cas_id"]:
+                    (owned if entry["entry_id"] in removed else other).add(entry["cas_id"])
+    return owned, other
+
+
+def propose_cleanup(
+    handle: NamespaceHandle,
+    operation_id: str,
+    *,
+    exclusive: bool,
+    entry_ids: tuple[str, ...] = (),
+    replaced_content_ids: tuple[str, ...] = (),
+    snapshot_actions: tuple[dict[str, Any], ...] = (),
+) -> CleanupProposal:
+    """Propose only owned content. Supply every historical snapshot action explicitly.
+
+    The caller controls any additional obsolete versions. Independent retained entries
+    and retained snapshot members always take precedence. No objects are collected merely
+    because they are unreferenced. Execute with execute_cleanup under continued custody.
+    """
+    from castle import namespace_snapshots as snapshots
+
+    with handle.admitted():
+        n._authorize(handle.session, "excision-inventory")
+        if exclusive is not True:
+            n._refuse("namespace-access-denied")
+        if not all(
+            isinstance(group, tuple)
+            for group in (entry_ids, replaced_content_ids, snapshot_actions)
+        ):
+            n._refuse()
+        operation_available(handle, n._uuid(operation_id))
+        spec = normalize(
+            {
+                "selection": {
+                    "entry_ids": list(entry_ids),
+                    "content_ids": list(replaced_content_ids),
+                    "operation_ids": [],
+                    "metadata_entry_ids": [],
+                },
+                "snapshot_actions": list(snapshot_actions),
+            }
+        )
+        handle._cas_check()
+        handle._validate()
+        info = handle.load_info()
+        entries = handle.entries(live=False)
+        removed = entry_closure(entries, spec["selection"]["entry_ids"], info.root_id)
+        explicit = set(replaced_content_ids)
+        if explicit - set(handle.objects):
+            n._refuse("namespace-content-mismatch")
+        owned, other = _versions(handle, removed)
+        # Only a still-retained old request counts. Earlier authorized excisions may
+        # have removed the corresponding payload or retired the request already.
+        candidates = (owned & set(handle.objects)) | explicit
+        retained = other - explicit
+        for identity, entry in entries.items():
+            if entry.cas_id is not None:
+                (candidates if identity in removed else retained).add(entry.cas_id)
+        actions = {a["snapshot_id"]: a for a in spec["snapshot_actions"]}
+        records = handle.db.execute(
+            "SELECT snapshot_id,cas_id,size,captured_revision FROM snapshots"
+        ).fetchall()
+        if {r[0] for r in records} != set(actions):
+            n._refuse("namespace-dependency-conflict")
+        for record in records:
+            view = snapshots.catalog_view(handle, n.SnapshotRecord(*record))
+            members = {item["entry_id"]: n.EntryRecord(**item) for item in view["entries"]}
+            action = actions[record[0]]
+            withdrawn = (
+                set(members)
+                if action["action"] == "drop"
+                else entry_closure(members, action["remove_entry_ids"], info.root_id)
+            )
+            # Every explicit action retires the old manifest, even for a retained
+            # snapshot. The successor gets a fresh binding and a new manifest.
+            candidates.add(record[1])
+            for identity, entry in members.items():
+                if entry.cas_id and identity not in withdrawn:
+                    retained.add(entry.cas_id)
+                elif entry.cas_id and identity in removed:
+                    candidates.add(entry.cas_id)
+        selected = candidates - retained
+        _check_custody(handle, selected)
+        proposed = None
+        conflicts = ()
+        if selected or removed:
+            spec["selection"]["content_ids"] = sorted(selected)
+            result = preview(handle, info, dict(spec, operation_id=operation_id))
+            proposed = result.request
+            conflicts = tuple(result.conflicting_content_ids)
+        n._authorize(handle.session, "excision-inventory-result")
+        return CleanupProposal(proposed, tuple(sorted(candidates & retained)), conflicts)
+
+
+def execute_cleanup(
+    handle: NamespaceHandle,
+    request: n.MutationRequest,
+    excision_roots: dict[str, Path],
+    *,
+    exclusive: bool,
+) -> n.MutationResult:
+    """Recheck exclusive provenance under the admission lock before durable intent."""
+    if exclusive is not True or handle.read_only:
+        n._refuse("namespace-access-denied")
+    return execute(handle, request, {}, excision_roots, exclusive=True)
 
 
 def preview(
@@ -788,10 +929,15 @@ def _source_file(
             or intent["cas_receipt"]["successor"] != marker["successor_cas"]
         ):
             replacement.invalid()
-        if (
-            connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]
-            or dict(connection.execute("SELECT name,sql FROM sqlite_master WHERE type='table'"))
-            != store._TABLES
+        if connection.execute("PRAGMA integrity_check").fetchall() != [
+            ("ok",)
+        ] or not store._known_schema(
+            dict(connection.execute("SELECT name,sql FROM sqlite_master WHERE type='table'")),
+            dict(
+                connection.execute(
+                    "SELECT name,sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL"
+                )
+            ),
         ):
             replacement.invalid()
         return request, intent
@@ -827,7 +973,7 @@ def _scan(handle: NamespaceHandle, request: dict[str, Any], value: dict[str, Any
         authority.close()
     for table, expected in expected_rows.items():
         if table not in {"dependencies", *store._DERIVED} and handle.db.execute(
-            f"SELECT * FROM {table} ORDER BY 1"
+            f"SELECT * FROM {table} ORDER BY 1" + (",2" if table in tables._TABLES else "")
         ).fetchall() != sorted(expected):
             replacement.invalid()
     for identity in closure["metadata_entry_ids"]:
@@ -1107,7 +1253,12 @@ def _forward(
 
 
 def execute(
-    handle: NamespaceHandle, request: n.MutationRequest, sources: object, explicit_roots: object
+    handle: NamespaceHandle,
+    request: n.MutationRequest,
+    sources: object,
+    explicit_roots: object,
+    *,
+    exclusive: bool = False,
 ) -> n.MutationResult:
     from collections.abc import Mapping
 
@@ -1167,6 +1318,8 @@ def execute(
                 ).fetchone()
                 if marked is not None and not handle._settled(marked):
                     n._refuse("namespace-storage-recovery-required")
+                if exclusive:
+                    _check_custody(handle, set(value["args"]["selection"]["content_ids"]))
                 intent = prepare_intent(handle, value, predecessor, successor)
                 started = True
                 handle.failed = True
@@ -1556,6 +1709,7 @@ def _projection(
     namespace[8] = "recovery-required"
     rows["namespace"] = [tuple(namespace)]
     removed = set(value["closure"]["entry_ids"])
+    rows.update(tables._retained(handle.db, removed))
     rows["entries"] = [row for row in rows["entries"] if row[0] not in removed]
     retired = set(value["closure"]["operation_ids"]) | {request["operation_id"]}
     rows["operations"] = [
@@ -1611,7 +1765,9 @@ def _image_bytes(
         image.execute("PRAGMA fullfsync=ON")
         image.execute("BEGIN IMMEDIATE")
         store.create_schema(image)
-        for table in store._TABLES:
+        if "live_tables" in rows:
+            tables._install(image)
+        for table in rows:
             for row in rows[table]:
                 image.execute(f"INSERT INTO {table} VALUES ({','.join('?' for _ in row)})", row)
         handle.connection = image

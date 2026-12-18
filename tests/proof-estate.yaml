@@ -19,14 +19,16 @@ reset_limits:
   min_historical_recall: 0.8
   min_mutant_recall: 0.8
 test_budget_delta:
-  families: 94
-  leaves: 102
+  families: 101
+  leaves: 109
 budget_approval: 'Root ruling 2026-11-11T21:59Z: one-time +1 family and +1 leaf for
   the separately named Phase 12 incremental-admission proof. Owner ruling 2026-11-20
   (Castle: Approved), relayed by the coordinator: one-time use of up to +94 families
   and +102 leaves beyond the existing limits for the Starter v1.9.0 transfer only,
   excluding the deferred documentation bundle; the verified minimum used is +93 families
-  and +101 leaves.'
+  and +101 leaves. Owner approval 2026-12-18 for the live-table release work alone
+  permits up to eight additional families and eight cases. Seven new families and seven
+  cases are used here. All existing checks and thresholds remain in force.'
 witness_history:
   ledger_rows: 1228
   ledger_prefix_sha256: 3c8ecbdc65671d60ab7cba9d01e3e976bb06496a60233bfda611c964440b4b15
@@ -1335,3 +1337,38 @@ families:
   - tests/structured_fixtures.py
   - tests/test_multioperator_legacy_shapes.py
   tier: changed
+- admission: The existing namespace family covers file operation durability and whole-store
+    replacement without live row links or independent change sequences.
+  contract: Live row edits, immutable file links, restart and scoped cleanup across
+    namespace replacement preserve retained unrelated owners.
+  covers:
+  - project/castle/tables.py
+  - project/castle/namespace.py
+  - project/castle/namespace_store.py
+  - project/castle/namespace_transactions.py
+  - project/castle/namespace_snapshots.py
+  - project/castle/namespace_environment.py
+  - project/castle/namespace_migrate_v1.py
+  - project/castle/namespace_excision.py
+  - project/castle/namespace_content.py
+  - project/castle/namespace_replacement.py
+  - project/examples/live_tables.py
+  - project/tests/test_namespace.py
+  - project/tests/test_tables.py
+  duration_seconds: 0
+  flake_rate: 0
+  historical_evidence: []
+  id: castle-live-tables
+  kind: pytest
+  mutation_evidence: []
+  nearest_overlap: The file namespace tests lack any table schema or row state. The
+    CAS proofs alone cannot exercise the SQL projection.
+  oracle: Independent row values, byte and ownership sets, durable replay, ordered
+    results, refusal codes, closed-file scans and SQLite work measurements.
+  replacement_lineage: []
+  risk_class: product-contract
+  selectors:
+  - project/tests/test_tables.py
+  source_paths:
+  - project/tests/test_tables.py
+  tier: vital

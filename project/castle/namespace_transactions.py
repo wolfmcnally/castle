@@ -8,7 +8,7 @@ from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from castle import cas
+from castle import cas, tables
 from castle import namespace as n
 from castle import namespace_content as content_io
 from castle import namespace_snapshots as snapshots
@@ -16,6 +16,7 @@ from castle import namespace_store as store
 
 _ARGS = {
     "create-directory": {"entry_id", "parent_id", "name", "metadata"},
+    "create-table": {"entry_id", "parent_id", "name", "metadata", "columns", "searchable"},
     "create-file": {"entry_id", "parent_id", "name", "metadata", "content"},
     "set-metadata": {"entry_id", "metadata"},
     "replace-content": {"entry_id", "content"},
@@ -60,6 +61,9 @@ def normalize(request: n.MutationRequest) -> dict[str, Any]:
         args["name"] = n._name(args["name"])
     if "metadata" in args:
         args["metadata"] = n._metadata(args["metadata"])
+    if kind == "create-table":
+        columns = tables._columns(args["columns"])
+        args["searchable"] = list(tables._selection(columns, args["searchable"]))
     if "content" in args:
         content = args["content"]
         if not isinstance(content, dict) or set(content) != {"cas_id", "size"}:
@@ -168,16 +172,7 @@ def prepare(
     if info.revision == n.MAX_INTEGER:
         n._refuse("namespace-revision-exhausted")
     identity = request["operation_id"]
-    if (
-        handle.db.execute(
-            "SELECT 1 FROM entry_reservations WHERE entry_id=?", (identity,)
-        ).fetchone()
-        or handle.db.execute(
-            "SELECT 1 FROM snapshot_reservations WHERE snapshot_id=?", (identity,)
-        ).fetchone()
-        or identity in handle.authority_ids()
-    ):
-        n._refuse()
+    handle._require_unused_operation(identity)
     receipt: dict[str, Any] = {
         "receipt": handle._ownership(request, info),
         "expiry": {},
@@ -202,7 +197,13 @@ def prepare(
                 }
     content_io.check_capacity(receipt)
     encoded_receipt = content_io.encode_recipe(receipt)
+    enable = request["kind"] == "create-table" and not tables._enabled(handle.db)
+    if enable:
+        tables._enable(handle.db)
     handle.db.execute("BEGIN IMMEDIATE")
+    if enable:
+        # The prepared operation already requires the new reader, even on rejection.
+        tables._install(handle.db)
     # At most one operation is ever unsettled; a new one needs proof the last one finished.
     (marked,) = handle.db.execute("SELECT unsettled_operation FROM coordinator_state").fetchone()
     if marked is not None:
@@ -500,21 +501,10 @@ def _changes(
             n._refuse("namespace-kind-mismatch")
 
     def fresh(identity: str) -> None:
-        if (
-            identity in handle.authority_ids() | {request["operation_id"]}
-            or handle.db.execute(
-                "SELECT 1 FROM entry_reservations WHERE entry_id=?", (identity,)
-            ).fetchone()
-            or handle.db.execute(
-                "SELECT 1 FROM operations WHERE operation_id=?", (identity,)
-            ).fetchone()
-            or handle.db.execute(
-                "SELECT 1 FROM snapshot_reservations WHERE snapshot_id=?", (identity,)
-            ).fetchone()
-        ):
+        if identity == request["operation_id"] or handle._reservation(identity) is not None:
             n._refuse("namespace-request-invalid")
 
-    if kind in {"create-directory", "create-file"}:
+    if kind in {"create-directory", "create-file", "create-table"}:
         fresh(args["entry_id"])
         parent(args["parent_id"])
         content = args.get("content")
@@ -522,7 +512,7 @@ def _changes(
             verify_content(content["cas_id"], content["size"])
         added = n.EntryRecord(
             args["entry_id"],
-            "file" if content is not None else "directory",
+            kind.removeprefix("create-"),
             args["parent_id"],
             args["name"],
             args["metadata"],
@@ -538,6 +528,7 @@ def _changes(
             n._refuse("namespace-root-immutable")
         if source.kind != "file":
             n._refuse("namespace-kind-mismatch")
+        tables._check_links(handle.db, {source.entry_id})
         content = args["content"]
         if (available or {}).get(content["cas_id"]) != content["size"]:
             verify_content(content["cas_id"], content["size"])
@@ -578,6 +569,7 @@ def _changes(
             if kind == "delete-subtree" and source.kind != "directory":
                 n._refuse("namespace-kind-mismatch")
             affected = membership
+            tables._check_links(handle.db, affected)
             for identity in affected:
                 del entries[identity]
         else:
@@ -780,6 +772,7 @@ def finish(handle: store.NamespaceHandle, operation_id: str) -> n.MutationResult
                 handle.write_entry(
                     old_entries[identity], live=False, touched_revision=info.revision + 1
                 )
+        tables._commit_entries(handle.db, request)
         if request["kind"] == "expire-results":
             _expire(handle, request, completed)
         snapshot_result = snapshots.commit(handle, request, recipe["snapshot"])
@@ -1074,6 +1067,7 @@ def operation_target(handle: store.NamespaceHandle, status: n.OperationStatus) -
         args = request["args"] if request else {}
         if kind in {
             "create-directory",
+            "create-table",
             "create-file",
             "replace-content",
             "relocate",

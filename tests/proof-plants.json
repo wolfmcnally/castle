@@ -39,6 +39,76 @@
       "with": "            (fcntl.LOCK_SH if shared else fcntl.LOCK_EX)\n"
     }
   },
+  "pytest:project/tests/test_tables.py::test_concurrent_versions_and_lost_acknowledgment": {
+    "command": "./bin/test -n 0 'project/tests/test_tables.py::test_concurrent_versions_and_lost_acknowledgment' -q",
+    "defect": "Both racing writers can commit the same expected row version.",
+    "expect": "assert 0 == 1",
+    "plant": {
+      "path": "project/castle/tables.py",
+      "replace": "if version is not None and n._integer(version) != record[2]:",
+      "with": "if False:"
+    }
+  },
+  "pytest:project/tests/test_tables.py::test_link_identity_copy_and_last_release": {
+    "command": "./bin/test -n 0 'project/tests/test_tables.py::test_link_identity_copy_and_last_release' -q",
+    "defect": "A copied subtree still points to its source attachment rather than the copied file.",
+    "expect": "assert",
+    "plant": {
+      "path": "project/castle/tables.py",
+      "replace": "mapping.get(file_id, file_id)",
+      "with": "file_id"
+    }
+  },
+  "pytest:project/tests/test_tables.py::test_only_table_use_crosses_the_released_schema_boundary": {
+    "command": "./bin/test -n 0 'project/tests/test_tables.py::test_only_table_use_crosses_the_released_schema_boundary' -q",
+    "defect": "An ordinary directory creation installs the table extension and locks out file-only readers.",
+    "expect": "assert (False, False)",
+    "plant": {
+      "path": "project/castle/namespace_transactions.py",
+      "replace": "    enable = request[\"kind\"] == \"create-table\" and not tables._enabled(handle.db)",
+      "with": "    enable = not tables._enabled(handle.db)"
+    }
+  },
+  "pytest:project/tests/test_tables.py::test_protected_owners_and_preflight_literals": {
+    "command": "./bin/test -n 0 'project/tests/test_tables.py::test_protected_owners_and_preflight_literals' -q",
+    "defect": "Retained cells containing a selected content identifier bypass preflight before irreversible cutover.",
+    "expect": "DID NOT RAISE",
+    "plant": {
+      "path": "project/castle/namespace_excision.py",
+      "replace": "yield from (item for item in record if isinstance(item, str))",
+      "with": "yield from ()"
+    }
+  },
+  "pytest:project/tests/test_tables.py::test_row_work_does_not_scan_the_table": {
+    "command": "./bin/test -n 0 'project/tests/test_tables.py::test_row_work_does_not_scan_the_table' -q",
+    "defect": "A row update runs a single unindexed linear search through all live rows.",
+    "expect": "assert",
+    "plant": {
+      "path": "project/castle/tables.py",
+      "replace": "    seq, stamp = table.sequence + 1, _now()",
+      "with": "    db.execute(\"SELECT 1 FROM live_rows WHERE version=0\").fetchall()\n    seq, stamp = table.sequence + 1, _now()"
+    }
+  },
+  "pytest:project/tests/test_tables.py::test_rows_retry_selection_and_recovery": {
+    "command": "./bin/test -n 0 'project/tests/test_tables.py::test_rows_retry_selection_and_recovery' -q",
+    "defect": "A conflicting row request replays the earlier operation after an edit.",
+    "expect": "DID NOT RAISE",
+    "plant": {
+      "path": "project/castle/tables.py",
+      "replace": "if digest is not None and record[1] != digest:",
+      "with": "if False:"
+    }
+  },
+  "pytest:project/tests/test_tables.py::test_scoped_cleanup_and_interrupted_replacement": {
+    "command": "./bin/test -n 0 'project/tests/test_tables.py::test_scoped_cleanup_and_interrupted_replacement' -q",
+    "defect": "Table excision also redacts the receipt of an unrelated surviving table.",
+    "expect": "assert RowReceipt",
+    "plant": {
+      "path": "project/castle/tables.py",
+      "replace": "if row[2] in removed:",
+      "with": "if row[2] is not None:"
+    }
+  },
   "pytest:tests/test_check.py::test_all_is_default_locked_ordered_and_cwd_independent": {
     "defect": "Route the gate's test lane back to the uncached full suite",
     "expect": "GATE OMITTED OR REORDERED REQUIRED COMMAND",
@@ -1201,13 +1271,13 @@
     }
   },
   "pytest:tests/test_test_governance.py::test_family_or_leaf_cap_overrun_fails_closed": {
-    "command": "./bin/test 'tests/test_test_governance.py::test_family_or_leaf_cap_overrun_fails_closed' -q",
-    "defect": "Each count ceiling silently allows one more than the reset limit plus the named budget.",
-    "expect": "Expected regex: 'families cap exceeded'",
+    "command": "./bin/test -n 0 'tests/test_test_governance.py::test_family_or_leaf_cap_overrun_fails_closed' -q",
+    "defect": "Allow one excess family under the funded reset cap.",
+    "expect": "DID NOT RAISE",
     "plant": {
       "path": "lib/agentic_starter/recipient_governance.py",
       "replace": "        allowed = int(baseline_count * ratio_limit) + delta\n",
-      "with": "        allowed = int(baseline_count * ratio_limit) + delta + 1\n"
+      "with": "        allowed = int(baseline_count * ratio_limit) + delta + int(dimension == \"families\")\n"
     }
   },
   "pytest:tests/test_test_governance.py::test_fixture_repositories_never_sign_whatever_the_machine_configures": {
@@ -1430,9 +1500,9 @@
     }
   },
   "pytest:tests/test_test_governance.py::test_report_reproduces_reset_ratios": {
-    "command": "./bin/test 'tests/test_test_governance.py::test_report_reproduces_reset_ratios' -q",
-    "defect": "The report's leaf ratio is computed from the family counts.",
-    "expect": "At index 1 diff: 0.31456548347613217 != 0.2869415807560137",
+    "command": "./bin/test -n 0 'tests/test_test_governance.py::test_report_reproduces_reset_ratios' -q",
+    "defect": "The reported case ratio uses family counts.",
+    "expect": "At index 1 diff: 0.32313341493268055 != 0.2929553264604811",
     "plant": {
       "path": "lib/agentic_starter/test_governance.py",
       "replace": "        \"leaf_ratio\": current[\"counts\"][\"leaves\"] / baseline[\"counts\"][\"leaves\"],\n",

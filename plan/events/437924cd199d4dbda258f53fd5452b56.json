@@ -1,0 +1,15 @@
+{
+  "acceptance": {
+    "path": ".kickoff/runs/fe5d8365be90fbac38f432cc4c9af3bb/closure.json",
+    "sha256": "dc59489c2f95e4df978f256763cda595b1ecb9973a2fdc100ecee5ed66531093"
+  },
+  "claim": "folded:7a6b69b14e0c86e10c8cffbfa77b78c9bbe6fe1eee2bab63fe3211c16af915ed",
+  "from": "in-progress",
+  "id": "437924cd199d4dbda258f53fd5452b56",
+  "owner": "stable-maintainer",
+  "phase": "namespace-live-tables",
+  "previous": "e65b0109622f4759906f76b5a6a7281a",
+  "reason": "Independent plan and code advice addressed. Accepted local table and scoped-cleanup implementation. Usability and deployment decisions remain with the operator.",
+  "state": "completed",
+  "writer": "stable-maintainer"
+}

@@ -1,6 +1,6 @@
 ---
 title: "Coordinated namespace CRUD over immutable content"
-date: 2026-10-21
+date: 2026-12-18
 status: draft
 scope: "Proposed single-coordinator namespace with transactional document and directory CRUD, immutable snapshots, recovery, optional onboarding, and explicit separation from Castle's within-epoch CRDT and content excision."
 ---
@@ -419,3 +419,13 @@ Recorded status of the section 24 residuals under the 2026-11-12 ruling quoted a
 - A repeated event id carrying another object's identity and deliberately given a later timestamp: deliberate tampering, not detected on append; diagnosis and recovery still refuse it.
 
 Kept separate, because it is an ordinary fault and not an exclusion: an honest re-append of an already-minted record, including after the namespace lost its own located row, keeps the earlier timestamp and is refused by canonical order on the appended range (catch-up refuses a record that sorts at or before the tail). The Phase 13 crash proofs exercise it.
+
+## 26. Live tables and scoped cleanup
+
+A namespace can opt into a table as a leaf in the same tree as files and directories. Normal parent, uniqueness, relocation and count limits apply. Fixed columns have stable identities, scalar types and nullability. A versioned selection names searchable text in schema order. Indexing remains with the application. A file-only namespace needs no conversion. An older reader must refuse an enabled store instead of overlooking part of its authority.
+
+A row belongs to a table, has a permanent identity, a stable insertion order and a conditional version. A write checks the live table, authorization, schema and expected version while serialized. It commits current values, the changed sequence and a compact operation outcome atomically. The caller can rediscover outstanding work after a lost wake-up, page the committed state and detect obsolete cursors. An operation ID with the same request returns its receipt after a later edit. Conflicting use refuses. Keep digests and identifiers for replay without a permanent archive of prior values. Erasing a row removes its retained values and leaves only enough information to reject conflicting retries and return a redacted outcome.
+
+Row attachments associate distinct identities with real file entries and their bound content. File paths and media types remain properties of the file. Renaming or moving a file preserves the link. Reusing a path cannot transfer it. A caller can remove the owned files together with the row without deleting bytes another owner needs. No preview interface, per-file unlink control or automatic store-wide collection is required. A table copy preserves a consistent current view independently of later edits. A namespace tree manifest describes entries, not a history of row values. A portable copy containing rows must include the settled database.
+
+The application controls which historical references it may withdraw. Compute affected owners from authoritative namespace data, including retained entries, operations, snapshots and explicitly selected older contents. Keep other owners' bytes. Never infer exclusive authority from the absence of current entries. Require exclusive custody for inferred content removal and refuse ambiguous or independent ownership. Execution still validates the exact request at the selected revision and epoch. Preserve unrelated rows across replacement. A destructive operation succeeds only after verified removal in the managed scope. Preserve evidence sufficient for safe recovery from interruption. No claim extends to outside copies, backups or media remanence.

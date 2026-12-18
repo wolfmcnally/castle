@@ -326,6 +326,56 @@ Seed inventory observations are raw reconstructed associations, not recommended 
 
 Export destination code runs after the CAS stable lock is released while lifetime domain ownership and the admission mutex remain held. The byte reader is restricted to the owning process and thread and becomes unusable on return. A refused byte read, even if destination code catches it and returns a nominal receipt, prevents success; detected backing corruption also blocks the live handle. Destination exceptions can leave partial external output. Local cleanup reuses one locked journal/remote snapshot, verifies shared existing content once per unique binding in each planning pass, and discards completed pending publication/capture caches; full per-payload publisher validation and receipt-prefix checks still have scaling costs.
 
+## Live tables in a namespace
+
+Use `castle.tables` through the Python library to store the current values of many rows under a single named leaf. A table shares the directory's name rules and 100,000-entry limit with files and directories. Rows consume no entry slots. Opening a file-only namespace leaves its format alone. Before creating the first table, upgrade every reader, writer and recovery tool for that namespace and take any backup you need. Even an interrupted or rejected creation that reached durable preparation installs the table extension. The 0.4.0 reader refuses that format. There is no automatic downgrade after the last table disappears.
+
+With a writable namespace handle named `h`, a caller can create one table, insert a message and conditionally edit it. Save each request with its operation UUID before sending it if a lost response must be recoverable.
+
+```python
+from uuid import uuid4
+
+from castle import namespace, tables
+
+info = h.info()
+table_id = str(uuid4())
+create = tables.create_request(
+    info, str(uuid4()), table_id, info.root_id, "messages",
+    (tables.Column("body"), tables.Column("read", "boolean")), ("body",),
+)
+namespace.execute_namespace(h, create, {})
+insert = tables.RowWrite(
+    table_id, 1, str(uuid4()), "insert", values={"body": "draft", "read": False}
+)
+added = tables.write(h, insert)
+edit = tables.RowWrite(
+    table_id, added.schema_revision, str(uuid4()), "update",
+    added.row_id, added.version, {"body": "sent"},
+)
+current = tables.write(h, edit)
+row = tables.get_row(h, table_id, current.row_id, if_version=current.version)
+```
+
+Run the interactive example from the repository root with disposable data.
+
+```sh
+./bin/python project/examples/live_tables.py
+```
+
+A schema contains 1 to 256 fixed, uniquely named columns. Each name is its permanent key. A value is text, an integer in the range ±9,007,199,254,740,991 or a boolean according to the column type. Only a nullable column accepts `None`. Supply all keys on insert and just the changed keys on update. The canonical JSON cells of a row can occupy up to 1 MiB. The ordinary 16 MiB request limit also applies. An update or `erase` requires the exact row ID, current version and schema revision. Use `get_table` to read the current selection. A `select-columns` write takes a tuple of column names in `searchable` and advances the schema revision. An empty selection keeps all source values. Creating a search index and removing withdrawn fields from it are caller responsibilities.
+
+Every successful row mutation advances the table's sequence independently of the namespace revision. `row_operation(h, operation_id)` and exact request replay recover the original compact receipt. A different request using the UUID conflicts. Receipts do not keep old cells. An erasure removes the cells and links, redacts identifying result fields on subsequent replay and leaves a sequence marker keyed by the SHA-256 of the row UUID. Each operation leaves a receipt with a request digest, including after erasure or excision. Namespace result expiry does not clear these receipts. Allow storage for them and for one marker per erased row. Hashes may permit guesses about low-entropy values when the other inputs are known. SQLite secure deletion addresses the active database. Backups, exports, external indexes, system caches and physical media require separate controls.
+
+`tables.select(h, table_id, where=tables.Eq("read", False), limit=50)` returns rows in insertion order. Supply the returned `after` cursor with the same predicate until it is `None`. Restart after a change to the table, predicate or database generation. Filtering can scan nonmatching rows. A synchronizer instead calls `changes(h, table_id, after=sequence, generation=generation)`, initially from zero with no generation. Process the page before saving its `through` sequence and table generation. Each row appears at its latest change, with a missing row for erasure. A new generation requires reconciliation, and a schema change requires reconsidering existing rows. Both page sizes range from 1 to 10,000 with a 64 MiB accounting budget for cells, links and per-row overhead. Sequences use the same upper bound as integers. Edits do indexed work for the selected row and its links. Copying a table, full validation and epoch replacement can touch all retained rows.
+
+Bind up to 10,000 existing files to a row by passing a tuple of `Attachment(entry_id, cas_id)` values on insert or update. Updates append links. Relocation preserves them. Replacing or separately deleting a linked file is refused. A table copy has independent current cells and row IDs scoped to the new table. A subtree copy redirects links to files inside the copy and shares links outside it. A namespace snapshot records the table entry only. A directory export includes it in `snapshot.json` and creates no file for it. Ordinary logical deletion retains table data and ownership until excision.
+
+For an erased row, `released_files(h, operation_id)` returns the files whose last links were removed. These IDs remain recoverable until file excision and cannot be claimed by another row. Before removing whole tables, `linked_files(h, table_ids)` identifies files with no other linked table owner. Include the chosen IDs explicitly in the cleanup. Neither query asserts that a file has no independent owner outside the namespace.
+
+Only an application with continuing exclusive custody may use `castle.namespace_excision.propose_cleanup` with `exclusive=True`, the selected `entry_ids`, any known obsolete `replaced_content_ids` and an explicit action per catalog snapshot. Check the retained IDs and resolve conflicts before executing any returned request with `execute_cleanup(h, request, roots, exclusive=True)`. Use the predecessor and absent successor roots and the recovery procedure below. Independent retained references protect their content. Foreign or remote provenance can block the proposal. The application must also prevent independent uses that the store cannot observe. There is no global collection of unreferenced objects.
+
+Custom sessions must authorize `create-table`, `table-insert`, `table-update`, `table-erase` and `table-select-columns` as applicable, plus the existing `read`, `read-result`, `acknowledge` and excision permissions. A read-only handle permits inspection, including receipt lookup.
+
 ## Explicit namespace epoch excision
 
 Use `execute_namespace(handle, request, {}, excision_roots)` with kind `excise` and exactly `{"predecessor_root": Path(...), "successor_root": Path(...)}`. The active handle/session binds the predecessor; the distinct successor path is explicit caller-authorized transport. The closed request args are `selection` and `snapshot_actions`. Selection contains unique lists `content_ids`, `entry_ids`, `operation_ids` and `metadata_entry_ids`; content_ids may be empty when another selection array is nonempty, and every selected content identity must be verified. Selecting a live or deleted directory expands its entire retained descendant closure atomically. Deleted entry payloads, shared content owners, retained operation requests/results/errors/recipes and snapshot dependencies must be covered explicitly; uncovered disclosure refuses before retirement without silently adding identities. Metadata selection clears only the selected owner's metadata, including deleted rows. It leaves that entry's name, identity and live/deleted state intact. Cleared live rows receive the transition revision; deleted rows retain their prior changed revision. The root cannot be removed or cleared.

@@ -275,15 +275,7 @@ def precondition(handle: NamespaceHandle, request: dict[str, Any]) -> None:
     if request["kind"] == "delete-snapshot":
         catalog(handle, identity)
         return
-    info = handle.load_info()
-    if identity in handle.authority_ids() | {info.root_id, request["operation_id"]} or any(
-        handle.db.execute(f"SELECT 1 FROM {table} WHERE {field}=?", (identity,)).fetchone()
-        for table, field in (
-            ("entry_reservations", "entry_id"),
-            ("operations", "operation_id"),
-            ("snapshot_reservations", "snapshot_id"),
-        )
-    ):
+    if identity == request["operation_id"] or handle._reservation(identity) is not None:
         n._refuse()
 
 

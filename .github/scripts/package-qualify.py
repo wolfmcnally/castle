@@ -42,6 +42,7 @@ MODULES = frozenset(
         "namespace_transactions",
         "store_merge",
         "store_state",
+        "tables",
     ]
 )
 TESTS = frozenset(
@@ -62,6 +63,7 @@ TESTS = frozenset(
         "test_namespace_incremental",
         "test_namespace_onboarding",
         "test_namespace_snapshots",
+        "test_tables",
     ]
 )
 SOURCE_FILES = frozenset(
@@ -69,6 +71,7 @@ SOURCE_FILES = frozenset(
     | {f"tests/{name}.py" for name in TESTS}
     | {
         "examples/namespace_demo.py",
+        "examples/live_tables.py",
         "README.md",
         "CHANGELOG.md",
         "LICENSE",
