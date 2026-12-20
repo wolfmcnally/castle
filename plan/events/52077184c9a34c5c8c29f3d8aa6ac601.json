@@ -1,0 +1,11 @@
+{
+  "claim": "folded:7b3e672f0a2d2d613740a6861d5be9f35f4ab0fea3fe870c697137abe72a68ad",
+  "from": "not-started",
+  "id": "52077184c9a34c5c8c29f3d8aa6ac601",
+  "owner": "castle-shelf-sql",
+  "phase": "bounded-relational-reads",
+  "previous": "26b901ef785d4a9e8fd67d1139849451",
+  "reason": "Exclusive new scope assigned by the operator and confirmed by the coordinator on the verified canonical baseline; preserve historical phases. No push, tag or release until coordinated exact qualification.",
+  "state": "in-progress",
+  "writer": "castle-shelf-sql"
+}

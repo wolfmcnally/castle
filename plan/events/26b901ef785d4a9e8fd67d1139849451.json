@@ -1,0 +1,10 @@
+{
+  "from": null,
+  "id": "26b901ef785d4a9e8fd67d1139849451",
+  "owner": null,
+  "phase": "bounded-relational-reads",
+  "previous": null,
+  "reason": "New phase; not a claim or acceptance",
+  "state": "not-started",
+  "writer": "castle-shelf-sql"
+}

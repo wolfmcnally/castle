@@ -1,0 +1,15 @@
+{
+  "acceptance": {
+    "path": ".kickoff/runs/196480d7e0283d7a0056c4f08bd1b091/closure.json",
+    "sha256": "89015dc69cb2dd725e5d472adce4aadd3df650754104e8aad3f5431525a5b250"
+  },
+  "claim": "folded:7b3e672f0a2d2d613740a6861d5be9f35f4ab0fea3fe870c697137abe72a68ad",
+  "from": "in-progress",
+  "id": "8624ec254ac947f9a7202ce4b5dec937",
+  "owner": "castle-shelf-sql",
+  "phase": "bounded-relational-reads",
+  "previous": "52077184c9a34c5c8c29f3d8aa6ac601",
+  "reason": "Bounded read-only query implementation accepted through independent advice, explicit primary dispositions and exact candidate gates; final handoff qualification follows bookkeeping. Local delivery only pending coordinated release qualification.",
+  "state": "completed",
+  "writer": "castle-shelf-sql"
+}

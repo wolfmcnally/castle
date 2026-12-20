@@ -18,7 +18,7 @@ import tarfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 
 MODULES = frozenset(
     [
@@ -43,6 +43,7 @@ MODULES = frozenset(
         "store_merge",
         "store_state",
         "tables",
+        "table_query",
     ]
 )
 TESTS = frozenset(
@@ -64,6 +65,7 @@ TESTS = frozenset(
         "test_namespace_onboarding",
         "test_namespace_snapshots",
         "test_tables",
+        "test_table_query",
     ]
 )
 SOURCE_FILES = frozenset(

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import castle
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 
 
 def main() -> None:
@@ -345,6 +345,56 @@ def main() -> None:
         print(
             "Installed Delete/Excise inventory, preview, bytes, epoch and recovery passed"
         )
+        from castle import tables
+
+        writer_session = namespace_environment.LocalSession(
+            namespace_root, successor, domain
+        )
+        with namespace.open_namespace(
+            namespace_root, successor, writer_session
+        ) as writer:
+            info = writer.info()
+            table_id = str(uuid.uuid4())
+            create = tables.create_request(
+                info,
+                str(uuid.uuid4()),
+                table_id,
+                info.root_id,
+                "query-smoke",
+                (tables.Column("body"),),
+            )
+            namespace.execute_namespace(writer, create, {})
+            added = tables.write(
+                writer,
+                tables.RowWrite(
+                    table_id,
+                    1,
+                    str(uuid.uuid4()),
+                    "insert",
+                    values={"body": "installed\0exact"},
+                ),
+            )
+            result = tables.query(
+                writer,
+                "SELECT body,__row_id,__inserted FROM messages WHERE __inserted>?",
+                (0,),
+                tables={"messages": table_id},
+            )
+            if result.rows != (("installed\0exact", added.row_id, 1),):
+                raise AssertionError(
+                    "Installed query changed logical values or metadata"
+                )
+        query_session = namespace_environment.LocalSession(
+            namespace_root, successor, domain, read_only=True
+        )
+        with namespace.open_namespace_readonly(
+            namespace_root, successor, query_session
+        ) as reader:
+            if tables.query(
+                reader, "SELECT count(*) FROM a", tables={"a": table_id}
+            ).rows != ((1,),):
+                raise AssertionError("Installed read-only query lost current rows")
+        print("Installed writer and read-only relational queries passed")
     print("Installed wheel import, version, CLI and journal.v2 smoke passed")
 
 

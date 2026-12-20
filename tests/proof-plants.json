@@ -39,6 +39,52 @@
       "with": "            (fcntl.LOCK_SH if shared else fcntl.LOCK_EX)\n"
     }
   },
+  "pytest:project/tests/test_table_query.py::test_committed_snapshot_serializes_edits_and_rechecks_result_authority": {
+    "defect": "Omit read and read-result authorization while retaining admission",
+    "expect": "DID NOT RAISE",
+    "plant": {
+      "path": "project/castle/tables.py",
+      "replace": "from castle.table_query import _query\n\n    with _read(handle):",
+      "with": "from castle.table_query import _query\n\n    with handle.admitted():"
+    }
+  },
+  "pytest:project/tests/test_table_query.py::test_logical_relations_values_and_metadata": {
+    "defect": "Boolean projection changes false to true",
+    "expect": "assert",
+    "plant": {
+      "path": "project/castle/table_query.py",
+      "replace": "return int(value)",
+      "with": "return int(value) + 1"
+    }
+  },
+  "pytest:project/tests/test_table_query.py::test_query_refusals_are_safe_complete_and_leave_writer_usable": {
+    "defect": "Omit cursor finalization after a Python-side query refusal retained in an exception traceback",
+    "expect": "namespace-storage-recovery-required",
+    "plant": {
+      "path": "project/castle/table_query.py",
+      "replace": "                cursor.close()",
+      "with": "                pass  # planted missing cursor finalization"
+    }
+  },
+  "pytest:project/tests/test_table_query.py::test_reopen_readonly_retirement_replacement_and_damaged_cells": {
+    "defect": "Include erased source slots in logical results",
+    "expect": "Left contains one more item",
+    "plant": {
+      "path": "project/castle/table_query.py",
+      "replace": "AND _castle_visit(row_id) AND cells IS NOT NULL",
+      "with": "AND _castle_visit(row_id)"
+    }
+  },
+  "pytest:project/tests/test_table_query.py::test_source_visits_for_positions_timestamp_scans_and_joins": {
+    "command": "./bin/test -n 0 --junitxml .kickoff/sql-source-work.xml -o junit_family=xunit1 project/tests/test_table_query.py::test_source_visits_for_positions_timestamp_scans_and_joins",
+    "defect": "Double-count every physical source slot",
+    "expect": "position read walked unrelated slots",
+    "plant": {
+      "path": "project/castle/table_query.py",
+      "replace": "self.visits += 1",
+      "with": "self.visits += 2"
+    }
+  },
   "pytest:project/tests/test_tables.py::test_concurrent_versions_and_lost_acknowledgment": {
     "command": "./bin/test -n 0 'project/tests/test_tables.py::test_concurrent_versions_and_lost_acknowledgment' -q",
     "defect": "Both racing writers can commit the same expected row version.",

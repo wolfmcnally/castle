@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- Add `castle.tables.query` for bounded read-only SQL over explicit logical table aliases in one committed namespace snapshot. Return immutable `QueryResult` values with exact source scalars and public row identity, version and insertion position. Existing APIs, storage formats, writes and authorization are unchanged.
+- Use existing insertion indexes for position seeks. Unindexed filters and joins consume finite work/time budgets; exhaustion refuses the whole result. SQL cannot access internal tables or mutate authority. See the [query contract](README.md#bounded-relational-queries) for limits and examples.
+
 ## 1.0.1
 
 - Clean up temporary script environments and traces after repository tests. Namespace formats, live table behavior and cleanup operations are unchanged.

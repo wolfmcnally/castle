@@ -17,8 +17,37 @@ if TYPE_CHECKING:
     from castle.namespace_store import NamespaceHandle
 
 type Cell = str | int | bool | None
+type QueryValue = str | int | float | None
 MAX_COLUMNS = 256
 MAX_ROW_BYTES = 1024 * 1024
+MAX_QUERY_TABLES = 16
+
+
+@dataclass(frozen=True)
+class QueryResult:
+    """A complete relational result, including labels when no rows match."""
+
+    columns: tuple[str, ...]
+    rows: tuple[tuple[QueryValue, ...], ...]
+
+
+def query(
+    handle: NamespaceHandle,
+    statement: str,
+    parameters: tuple[QueryValue, ...] = (),
+    *,
+    tables: dict[str, str],
+    max_rows: int = 1000,
+) -> QueryResult:
+    """Read explicitly bound live tables in one bounded committed snapshot.
+
+    Use anonymous ? parameters. Budget exhaustion refuses the entire result.
+    See the package README for metadata collision rules and execution limits.
+    """
+    from castle.table_query import _query
+
+    with _read(handle):
+        return _query(handle, statement, parameters, tables, max_rows)
 
 
 @dataclass(frozen=True)

@@ -19,16 +19,20 @@ reset_limits:
   min_historical_recall: 0.8
   min_mutant_recall: 0.8
 test_budget_delta:
-  families: 101
-  leaves: 109
+  families: 106
+  leaves: 114
 budget_approval: 'Root ruling 2026-11-11T21:59Z: one-time +1 family and +1 leaf for
   the separately named Phase 12 incremental-admission proof. Owner ruling 2026-11-20
   (Castle: Approved), relayed by the coordinator: one-time use of up to +94 families
   and +102 leaves beyond the existing limits for the Starter v1.9.0 transfer only,
   excluding the deferred documentation bundle; the verified minimum used is +93 families
   and +101 leaves. Owner approval 2026-12-18 for the live-table release work alone
-  permits up to eight additional families and eight cases. Seven new families and seven
-  cases are used here. All existing checks and thresholds remain in force.'
+  permits up to eight additional families and eight cases. Seven new families and
+  seven cases are used here. All existing checks and thresholds remain in force. Owner
+  approval 2026-12-20 03:55:11 UTC, relayed by the coordinator, authorizes exactly
+  five additional families and five leaves for bounded-relational-reads only (Sentinel_a5cc1170146481918f220ead80c1622b).
+  All existing tests, ratios, frozen denominators, recall floors and other gates remain
+  unchanged.'
 witness_history:
   ledger_rows: 1228
   ledger_prefix_sha256: 3c8ecbdc65671d60ab7cba9d01e3e976bb06496a60233bfda611c964440b4b15
@@ -1355,6 +1359,8 @@ families:
   - project/examples/live_tables.py
   - project/tests/test_namespace.py
   - project/tests/test_tables.py
+  - project/castle/table_query.py
+  - project/tests/test_table_query.py
   duration_seconds: 0
   flake_rate: 0
   historical_evidence: []
@@ -1369,6 +1375,8 @@ families:
   risk_class: product-contract
   selectors:
   - project/tests/test_tables.py
+  - project/tests/test_table_query.py
   source_paths:
   - project/tests/test_tables.py
+  - project/tests/test_table_query.py
   tier: vital

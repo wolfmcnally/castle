@@ -1860,8 +1860,8 @@ def test_parameterized_leaves_collapse_to_one_family() -> None:
 
 
 # Reset allowance, incremental admission, starter transfer and seven live-table cases.
-_FAMILY_CAP = int(817 * 0.2) + 1 + 93 + 7
-_LEAF_CAP = int(1164 * 0.2) + 1 + 101 + 7
+_FAMILY_CAP = int(817 * 0.2) + 1 + 93 + 7 + 5
+_LEAF_CAP = int(1164 * 0.2) + 1 + 101 + 7 + 5
 
 
 def test_family_or_leaf_cap_overrun_fails_closed(
